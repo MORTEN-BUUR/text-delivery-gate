@@ -1,3 +1,5 @@
+![text-delivery-gate](assets/banner.png)
+
 # text-delivery-gate
 
 Keeps your agent's replies in your language: set `target_language` and stray foreign scripts get flagged.
