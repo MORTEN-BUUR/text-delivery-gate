@@ -7,7 +7,7 @@ author: Morten Büür - Norway AI
 license: MIT
 kind: standalone
 tags: [gate, quality, security, deterministic]
-requires_hermes: ">=0.21.4"
+requires_hermes: ">=1.0.0"
 provides_hooks: [transform_llm_output, pre_tool_call]
 config_schema:
   hold_stream:

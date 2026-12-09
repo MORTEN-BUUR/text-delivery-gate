@@ -30,7 +30,7 @@ The plugin registers no tools, makes no network calls and runs no model.
 
 ## Install
 
-Requires Hermes >= 0.21.4.
+Requires Hermes >= 1.0.0.
 
 Repository: https://github.com/MORTEN-BUUR/text-delivery-gate
 
