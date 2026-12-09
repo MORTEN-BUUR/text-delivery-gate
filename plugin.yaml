@@ -1,0 +1,86 @@
+name: text-delivery-gate
+version: 0.7.0
+manifest_version: 2
+api_version: 1
+description: "Deterministic delivery gate: language markers, non-ASCII/mojibake and secret scans on final replies (transform_llm_output) and on file-writing tool calls (pre_tool_call). Fail-open on internal errors: a crash in this plugin never withholds or mutates agent output."
+author: Morten Büür - Norway AI
+license: MIT
+kind: standalone
+tags: [gate, quality, security, deterministic]
+requires_hermes: ">=0.21.4"
+provides_hooks: [transform_llm_output, pre_tool_call]
+config_schema:
+  hold_stream:
+    type: bool
+    default: true
+    label: "Hold stream until gated"
+    description: "true (default) = the user never sees ungated text (typing indicator until checks pass; interim commentary is dropped). false = text streams normally and a red gate prepends a banner; not recommended for catalog installs."
+  model_patterns:
+    type: dict
+    default: {}
+    label: "Model pattern to language rule"
+    description: "Glob patterns matched against the responding model name (substring-safe: *qwen4* matches qwen4-35b-a3b and qwen/qwen4-max alike). Target-language form (step 2a, preferred): the value is an ISO code naming the model's TARGET language (e.g. \"*qwen4*\": \"en\"); the reply gate then runs the target-language script layer for that model. Denied-language form (deprecated, still works): the value names a language whose markers are denied in that model's output; a one-time deprecation WARNING is logged per pattern/value per process. Empty dict (the default since 0.7.0): no model-keyed rules; with a target language set, the word-list union still checks every non-target list."
+  target_language:
+    type: str
+    default: ""
+    label: "Target language (script layer)"
+    description: "Step 1 of 3. ISO code (e.g. en, nb) enabling the foreign-script layer on the reply gate: characters from scripts that do not belong to the target (CJK, Cyrillic, Greek, ...) are RED with line + U+codepoint; Latin letters outside the target alphabet are WARN (log-only, counted in the turn log, never blocking). Empty (default) = layer off, behaviour unchanged. An unknown code logs one WARNING and disables the layer (fail-open). The file gate never runs this layer."
+  leakage_severity:
+    type: str
+    choices: [warn, red]
+    default: warn
+    label: "Word-list leakage severity (when target set)"
+    description: "Step 3a. Weights the reply-gate word-list layer WHEN a target language is set (global target_language or a new-form model_patterns ISO value): marker words from non-target languages in a reply are WARN (log-only, counted as leak= in the turn log, never blocks) when \"warn\" (default), or RED (banner_action applies) when \"red\". No target language set: the word-list layer keeps its current RED behaviour regardless of this key. Closed fenced code blocks stay exempt from the word lists. The file gate is unaffected. An unrecognised value logs one WARNING and behaves as warn."
+  language_markers:
+    type: dict
+    default:
+      norwegian: ["æ", "ø", "å", "Æ", "Ø", "Å", "ikke", "når", "seg", "noe", "ingen", "skal", "blir", "snart", "alltid", "aldri", "kanskje", "fordi", "hva", "hvordan", "derfor", "meg", "deg", "dere", "til", "fra", "med", "uten", "og", "eller", "på", "noen", "enn", "etter", "før", "den", "det", "dette"]
+    label: "Language marker lists"
+    description: "Per-language marker lists for the language check. Markers match case-insensitively at word boundaries; single characters (æ ø å) match anywhere. Keep the list tight: every English-looking word is a false-positive risk. Reply-gate exemption (v0.3.3): closed fenced code blocks are not scanned for markers; the secret and non-ASCII checkers still cover fenced content."
+  secret_patterns:
+    type: list
+    default: []
+    label: "Extra secret regex patterns"
+    description: "Additional Python regexes (case-insensitive) appended to the built-in secret patterns. Built-ins: sk-/ghp_/glpat-/AKIA token shapes, Bearer headers, private-key blocks, key=value assignments."
+  secret_allowlist:
+    type: list
+    default: []
+    label: "Secret allowlist substrings"
+    description: "Matched lines containing any of these substrings are not flagged as secrets (e.g. documentation examples, placeholder values)."
+  file_gate_enabled:
+    type: bool
+    default: true
+    label: "Gate file-writing tools"
+    description: "Run the same three checkers on content written via write_file/patch and on terminal commands, blocking on detection."
+  file_gate_tools:
+    type: list
+    default: ["write_file", "patch", "terminal"]
+    label: "File-gate tool matcher"
+    description: "Tool names the pre_tool_call file gate inspects."
+  language_check_on_files:
+    type: bool
+    default: false
+    label: "Language check on file content"
+    description: "false (default) = the language checker never runs on file content or terminal commands. true = every language configured in model_patterns is enforced on write_file/patch content and terminal commands (the pre_tool_call payload carries no model field, so there is nothing to pattern-match; terminal commands with quoted strings and grep patterns are a false-positive risk). The reply gate's language check is unaffected by this key."
+  file_gate_path_rules:
+    type: list
+    default: []
+    label: "File-gate path rules"
+    description: "Per-checker path rules for the file gate. Each rule: paths (list) + skip (list of checker names: language, non_ascii, secrets). Patterns are matched against the write target's path RELATIVE TO THE CONFIGURED PROJECT ROOT (project_roots) that contains it — never by substring containment anywhere on disk. A pattern ending in '/' is a root-anchored prefix match; any other pattern is fnmatched against the root-relative path ('*.example' matches 'config.example' and 'docs/config.example'). The target is realpath-resolved first, so 'tests/../../.env' is judged by where it actually points. Write targets outside every root, an empty list, or no path at all: ALL checks apply. DEFAULT [] = no skips anywhere: with root ~/projects a 'tests/' rule would only ever match ~/projects/tests/, never a project's own tests/ dir — so ship [] and let each operator add rules for their actual layout, e.g. [{'paths': ['*/tests/', '*/fixtures/'], 'skip': ['secrets','non_ascii']}] only if they understand the root-relative semantics."
+  project_roots:
+    type: list
+    default: ["~/projects"]
+    label: "Project roots for path rules"
+    description: "Roots the file-gate path rules are measured against. Each entry is expanduser'd and realpath'd at use time; the first root containing the resolved write target wins. Write targets outside every configured root get ALL checks (no skip); an empty list applies all checks everywhere."
+  banner_action:
+    type: str
+    choices: [banner, replace]
+    default: banner
+    label: "Non-secret detection action"
+    description: "banner = prepend a red gate report and keep the text; replace = deliver only the gate report."
+  secret_action:
+    type: str
+    choices: [replace, banner]
+    default: replace
+    label: "Secret detection action"
+    description: "replace = never re-deliver a detected secret (deliver only the gate report); banner = keep text with a warning banner."
